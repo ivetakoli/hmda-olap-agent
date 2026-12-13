@@ -1,0 +1,91 @@
+# Curated question-to-SQL examples, part of the retrieval corpus.
+# Every query here must pass the validator and run: tests/test_examples.py checks both.
+- question: How many applications were there in 2023?
+  sql: >-
+    SELECT COUNT(*) FILTER (WHERE action_taken <> 6) AS applications
+    FROM fact_application WHERE activity_year = 2023
+- question: How many loans were originated in each state in 2022?
+  sql: >-
+    SELECT state_code, COUNT(*) FILTER (WHERE action_taken = 1) AS originations
+    FROM fact_application JOIN dim_geography USING (geography_key)
+    WHERE activity_year = 2022 GROUP BY state_code ORDER BY state_code
+- question: What was the denial rate by year?
+  sql: >-
+    SELECT activity_year, COUNT(*) FILTER (WHERE action_taken = 3) * 1.0
+    / NULLIF(COUNT(*) FILTER (WHERE action_taken IN (1, 2, 3)), 0) AS denial_rate
+    FROM fact_application GROUP BY activity_year ORDER BY activity_year
+- question: Which five lenders originated the most loans in 2023?
+  sql: >-
+    SELECT lender_name, COUNT(*) FILTER (WHERE action_taken = 1) AS originations
+    FROM fact_application JOIN dim_lender USING (lender_key)
+    WHERE activity_year = 2023 GROUP BY lender_name ORDER BY originations DESC LIMIT 5
+- question: What is the median loan amount for home purchase loans?
+  sql: >-
+    SELECT MEDIAN(loan_amount) FILTER (WHERE action_taken <> 6) AS median_loan_amount
+    FROM fact_application JOIN dim_loan_product USING (loan_product_key)
+    WHERE loan_purpose_name = 'Home purchase'
+- question: What was the average interest rate on originated FHA loans in 2023?
+  sql: >-
+    SELECT AVG(interest_rate) FILTER (WHERE action_taken = 1) AS avg_interest_rate
+    FROM fact_application JOIN dim_loan_product USING (loan_product_key)
+    WHERE activity_year = 2023 AND loan_type_name = 'FHA insured'
+- question: What share of originated loans was for each loan purpose in 2022?
+  sql: >-
+    SELECT loan_purpose_name, COUNT(*) FILTER (WHERE action_taken = 1) * 1.0
+    / NULLIF(SUM(COUNT(*) FILTER (WHERE action_taken = 1)) OVER (), 0) AS share_by_purpose
+    FROM fact_application JOIN dim_loan_product USING (loan_product_key)
+    WHERE activity_year = 2022 GROUP BY loan_purpose_name ORDER BY loan_purpose_name
+- question: How does the denial rate differ by derived race?
+  sql: >-
+    SELECT derived_race, COUNT(*) FILTER (WHERE action_taken = 3) * 1.0
+    / NULLIF(COUNT(*) FILTER (WHERE action_taken IN (1, 2, 3)), 0) AS denial_rate,
+    COUNT(*) AS record_count
+    FROM fact_application JOIN dim_applicant USING (applicant_key)
+    GROUP BY derived_race ORDER BY derived_race
+- question: What is the median income of applicants in the District of Columbia?
+  sql: >-
+    SELECT MEDIAN(income_thousands) FILTER (WHERE action_taken <> 6) AS median_income
+    FROM fact_application JOIN dim_geography USING (geography_key) WHERE state_code = 'DC'
+- question: How many applications were withdrawn in 2023?
+  sql: >-
+    SELECT COUNT(*) AS withdrawn FROM fact_application JOIN dim_action USING (action_taken)
+    WHERE activity_year = 2023 AND action_taken_name = 'Application withdrawn by applicant'
+- question: What was the origination rate for each loan type in 2023?
+  sql: >-
+    SELECT loan_type_name, COUNT(*) FILTER (WHERE action_taken = 1) * 1.0
+    / NULLIF(COUNT(*) FILTER (WHERE action_taken <> 6), 0) AS origination_rate
+    FROM fact_application JOIN dim_loan_product USING (loan_product_key)
+    WHERE activity_year = 2023 GROUP BY loan_type_name ORDER BY loan_type_name
+- question: How did the number of originations change from 2022 to 2023?
+  sql: >-
+    SELECT activity_year, COUNT(*) FILTER (WHERE action_taken = 1) AS originations
+    FROM fact_application WHERE activity_year IN (2022, 2023)
+    GROUP BY activity_year ORDER BY activity_year
+- question: Which counties had the highest denial rate, among counties with at least 100 decided applications?
+  sql: >-
+    SELECT county_code, COUNT(*) FILTER (WHERE action_taken = 3) * 1.0
+    / NULLIF(COUNT(*) FILTER (WHERE action_taken IN (1, 2, 3)), 0) AS denial_rate
+    FROM fact_application JOIN dim_geography USING (geography_key)
+    GROUP BY county_code HAVING COUNT(*) FILTER (WHERE action_taken IN (1, 2, 3)) >= 100
+    ORDER BY denial_rate DESC LIMIT 10
+- question: How many purchased loans were reported in 2023?
+  sql: >-
+    SELECT COUNT(*) AS purchased_loans FROM fact_application
+    WHERE activity_year = 2023 AND action_taken = 6
+- question: Has any lender changed its name?
+  sql: >-
+    SELECT lei, lender_name, valid_from_year, valid_to_year FROM dim_lender
+    WHERE NOT is_current ORDER BY lei, valid_from_year
+- question: How much did the one-year restatement change the 2022 record count?
+  sql: >-
+    SELECT vintage, SUM(record_count) AS records FROM agg_vintage_revision
+    WHERE activity_year = 2022 GROUP BY vintage ORDER BY vintage
+- question: Which lender had the most applications in 2022, using the lender mart?
+  sql: >-
+    SELECT lender_name, applications FROM agg_lender_year JOIN dim_lender USING (lender_key)
+    WHERE activity_year = 2022 ORDER BY applications DESC LIMIT 1
+- question: What share of originated loans were second liens?
+  sql: >-
+    SELECT COUNT(*) FILTER (WHERE action_taken = 1 AND lien_status_name = 'Secured by a subordinate lien')
+    * 1.0 / NULLIF(COUNT(*) FILTER (WHERE action_taken = 1), 0) AS second_lien_share
+    FROM fact_application JOIN dim_loan_product USING (loan_product_key)

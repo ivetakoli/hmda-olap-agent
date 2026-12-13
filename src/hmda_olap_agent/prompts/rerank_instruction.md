@@ -1,0 +1,1 @@
+Given a question about HMDA mortgage application data, retrieve the contract items needed to answer it: the metric definition, the dimension or column to group or filter by, the code value a filter needs, and a similar example query.

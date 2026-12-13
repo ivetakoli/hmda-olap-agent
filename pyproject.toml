@@ -1,0 +1,71 @@
+[project]
+name = "hmda-olap-agent"
+version = "0.1.1"
+description = "Chatbot that answers questions over an HMDA gold release with read-only, allowlisted SQL"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "hmda-contract",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "openai>=1.92",
+    "httpx>=0.27",
+    "sqlglot>=26.0",
+    "numpy>=2.1",
+    "pyarrow>=18.0",
+    "pyyaml>=6.0",
+    "duckdb>=1.1",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.40"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-pyyaml>=6.0",
+    "pyarrow-stubs>=17.0",
+    "pip-audit>=2.7",
+    "pre-commit>=4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hmda_olap_agent"]
+
+[tool.uv.sources]
+hmda-contract = { git = "https://github.com/ivetakoli/hmda-spark-lakehouse.git", tag = "contract-v0.1.0", subdirectory = "contract" }
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "S", "T20", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "E501", "RUF012"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "runner", "ui"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "streamlit"  # installed only in the UI image (the `ui` extra)
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers"]

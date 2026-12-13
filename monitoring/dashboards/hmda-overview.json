@@ -1,0 +1,362 @@
+{
+  "uid": "hmda-overview",
+  "title": "HMDA OLAP Agent: pipeline, chatbot, evals",
+  "schemaVersion": 39,
+  "version": 3,
+  "editable": false,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "dataset_version",
+        "label": "Dataset version",
+        "type": "query",
+        "datasource": {
+          "type": "motherduck-duckdb-datasource",
+          "uid": "hmda-duckdb"
+        },
+        "query": "SELECT dataset_version FROM read_json_auto('/data/releases/*/manifest.json') ORDER BY len(faults) > 0, built_at DESC",
+        "refresh": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Data pipeline",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "collapsed": false
+    },
+    {
+      "type": "table",
+      "title": "Latest dataset version and age",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT dataset_version, built_at, date_diff('hour', built_at, now()) AS age_hours, profile, contract_version FROM read_json_auto('/data/releases/*/manifest.json') WHERE len(faults) = 0 ORDER BY built_at DESC LIMIT 1",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Source rows by year and vintage",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT s.activity_year, s.vintage, s.lar_rows FROM (SELECT unnest(sources) AS s FROM read_json_auto('/data/releases/*/manifest.json') WHERE dataset_version = ${dataset_version:sqlstring}) ORDER BY 1, 2",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Gold rows by table",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT t.name AS table_name, t.row_count FROM (SELECT unnest(tables) AS t FROM read_json_auto('/data/releases/*/manifest.json') WHERE dataset_version = ${dataset_version:sqlstring}) ORDER BY 1",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Check results",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 16,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT c.severity, c.passed, c.name, c.detail FROM (SELECT unnest(checks) AS c FROM read_json_auto('/data/releases/*/manifest.json') WHERE dataset_version = ${dataset_version:sqlstring}) ORDER BY c.passed, c.severity, c.name",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Change between vintages (records)",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT activity_year, vintage, SUM(record_count) AS records, SUM(loan_amount_sum) AS loan_amount FROM read_parquet('/data/releases/*/agg_vintage_revision/*.parquet', filename = true) WHERE contains(filename, '/releases/' || ${dataset_version:sqlstring} || '/') GROUP BY ALL ORDER BY 1, 2",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Chatbot",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 15
+      },
+      "collapsed": false
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests by status",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT time_bucket(INTERVAL '1 hour', ts::TIMESTAMP) AS time, status, COUNT(*) AS requests FROM read_json_auto('/api-data/traces/traces-*.jsonl') WHERE $__timeFilter(ts::TIMESTAMP) GROUP BY ALL ORDER BY 1",
+          "format": 0
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Latency per stage, ms (median and p95)",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT stage, quantile_cont(ms, 0.5) AS median_ms, quantile_cont(ms, 0.95) AS p95_ms FROM (UNPIVOT (SELECT latency_ms.* FROM read_json_auto('/api-data/traces/traces-*.jsonl') WHERE $__timeFilter(ts::TIMESTAMP)) ON COLUMNS(*) INTO NAME stage VALUE ms) GROUP BY stage ORDER BY median_ms DESC",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Rates",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT AVG((status = 'blocked')::INT) AS guard_block_rate, AVG((validator.ok = false)::INT) AS validator_rejection_rate, AVG(validator.repaired::INT) AS repair_rate, AVG((status = 'failed')::INT) AS error_rate FROM read_json_auto('/api-data/traces/traces-*.jsonl') WHERE $__timeFilter(ts::TIMESTAMP)",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Tokens per request",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 0,
+        "y": 23
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT AVG(input_tokens) AS input_tokens, AVG(output_tokens) AS output_tokens FROM read_json_auto('/api-data/traces/traces-*.jsonl') WHERE $__timeFilter(ts::TIMESTAMP)",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Recent failures",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 16,
+        "x": 8,
+        "y": 23
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT ts, trace_id, question, error, validator.error AS validator_error FROM read_json_auto('/api-data/traces/traces-*.jsonl') WHERE status = 'failed' AND $__timeFilter(ts::TIMESTAMP) ORDER BY ts DESC LIMIT 20",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Evals",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "collapsed": false
+    },
+    {
+      "type": "table",
+      "title": "Execution accuracy per run, with 95% interval",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT finished_at, run_id, chat_model, dataset_version, value AS accuracy, ci_low, ci_high, n FROM read_parquet('/data/evals/*.parquet') WHERE suite = 'golden' AND metric = 'accuracy_strict' ORDER BY finished_at DESC",
+          "format": 1
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Guard, validator suite and judge agreement",
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "hmda-duckdb"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 29
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "motherduck-duckdb-datasource",
+            "uid": "hmda-duckdb"
+          },
+          "rawSql": "SELECT finished_at, run_id, suite, metric, value, ci_low, ci_high, n FROM read_parquet('/data/evals/*.parquet') WHERE suite IN ('guard', 'validator_security', 'judge') ORDER BY finished_at DESC, suite, metric",
+          "format": 1
+        }
+      ]
+    }
+  ]
+}
