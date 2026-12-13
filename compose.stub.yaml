@@ -1,0 +1,7 @@
+# Overlay: the real stack with a keyword stub in place of the model. No key, no cost.
+#   docker compose -f compose.yaml -f compose.stub.yaml up
+services:
+  api:
+    command: ["uvicorn", "tests.stub_server:app", "--host", "0.0.0.0", "--port", "18000"]
+    volumes:
+      - ./tests:/app/tests:ro

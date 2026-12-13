@@ -1,0 +1,11 @@
+# In-memory DuckDB (empty path). Panels read files under /data and /api-data directly.
+apiVersion: 1
+datasources:
+  - name: hmda-duckdb
+    uid: hmda-duckdb
+    type: motherduck-duckdb-datasource
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      path: ""

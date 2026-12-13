@@ -1,0 +1,117 @@
+# docker compose up            -> api, query-runner, ui on the demo release
+# docker compose --profile monitoring up   -> plus Grafana
+#
+# Separation of duties:
+#   api           has the model keys and outbound network; has no data
+#   query-runner  has the data, read-only; has no key and no network route out
+#   ui            has neither
+x-image: &image
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    args:
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+  image: hmda-olap-agent:local
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  api:
+    <<: [*image, *hardening]
+    env_file:
+      - path: .env          # provider keys; optional so `make stub` works on a fresh clone
+        required: false
+    environment:
+      DATA_ROOT: file:///data
+      RUNNER_URL: http://query-runner:8001
+    # The port inside the Docker network (18000) differs from the published one (8000) on
+    # purpose. Rancher Desktop adds a catch-all NAT rule for every port published on
+    # 127.0.0.1, which also swallows container-to-container traffic to that port number.
+    ports: ["127.0.0.1:8000:18000"]
+    networks: [runner, edge]
+    volumes: ["hmda-api:/data"]   # traces and the retrieval index; no gold data
+    tmpfs: [/tmp]
+    depends_on:
+      query-runner: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  query-runner:
+    <<: [*image, *hardening]
+    command: ["uvicorn", "runner.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    environment:   # listed one by one: this service must never receive a model key
+      DATA_ROOT: file:///data
+      DATASET_VERSION: ${DATASET_VERSION:-2026.11.1}
+      QUERY_TIMEOUT_S: ${QUERY_TIMEOUT_S:-10}
+      MAX_ROWS: ${MAX_ROWS:-1000}
+      MEMORY_LIMIT: 1GB
+      DATABASE_PATH: /tmp/hmda.duckdb
+    networks: [runner]            # internal network only: no published port, no route out
+    volumes: ["hmda-data:/data:ro"]
+    tmpfs: ["/tmp:size=4g,uid=10001"]   # the DuckDB file; grow it for the full dataset
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  ui:
+    <<: [*image, *hardening]
+    command: ["streamlit", "run", "ui/app.py", "--server.port=8501", "--server.address=0.0.0.0",
+              "--browser.gatherUsageStats=false", "--server.fileWatcherType=none"]
+    environment:
+      API_URL: http://api:18000
+      API_AUTH_TOKEN: ${API_AUTH_TOKEN:-}   # the token only, never the model keys
+      HOME: /tmp
+    ports: ["127.0.0.1:8501:8501"]
+    networks: [edge]
+    tmpfs: [/tmp]
+    depends_on:
+      api: {condition: service_healthy}
+
+  grafana:
+    profiles: [monitoring]
+    # Ubuntu-based image: the DuckDB plugin needs glibc and does not load on Alpine.
+    image: grafana/grafana:11.4.0-ubuntu
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: motherduck-duckdb-datasource
+    secrets: [grafana_admin_password]
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [edge]
+    volumes:
+      - hmda-data:/data:ro          # releases and eval summaries
+      - hmda-api:/api-data:ro       # traces
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/plugins/motherduck-duckdb-datasource:/var/lib/grafana/plugins/motherduck-duckdb-datasource:ro
+
+networks:
+  runner:
+    name: hmda-runner   # hmda-agent-evals joins it for the validator security suite
+    internal: true      # containers here cannot reach the outside, and nothing outside reaches them
+  edge:
+    name: hmda-edge   # hmda-agent-evals joins this network to call the API
+
+volumes:
+  hmda-data:
+    name: hmda-data   # filled by `hmda release` in hmda-spark-lakehouse
+  hmda-api:
+    name: hmda-api
+
+secrets:
+  grafana_admin_password:
+    environment: GRAFANA_ADMIN_PASSWORD
